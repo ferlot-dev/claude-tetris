@@ -106,7 +106,7 @@ function clearLines() {
   if (cleared) {
     lines += cleared;
     score += (LINE_SCORES[cleared] || 0) * level;
-    level = Math.floor(lines / 10) + 1;
+    level = startLevel + Math.floor(lines / 10);
     dropInterval = Math.max(100, 1000 - (level - 1) * 90);
     updateHUD();
   }
@@ -223,6 +223,7 @@ function endGame() {
   cancelAnimationFrame(animId);
   overlayTitle.textContent = 'GAME OVER';
   overlayScore.textContent = `Puntuación: ${score.toLocaleString()}`;
+  setOverlayMode('gameover');
   overlay.classList.remove('hidden');
 }
 
@@ -230,12 +231,15 @@ function togglePause() {
   if (gameOver) return;
   paused = !paused;
   if (!paused) {
+    overlay.classList.add('hidden');
+    blockHeldKeys();
     lastTime = performance.now();
     loop(lastTime);
   } else {
     cancelAnimationFrame(animId);
     overlayTitle.textContent = 'PAUSA';
     overlayScore.textContent = '';
+    setOverlayMode('pause');
     overlay.classList.remove('hidden');
   }
 }
@@ -260,10 +264,11 @@ function init() {
   board = createBoard();
   score = 0;
   lines = 0;
-  level = 1;
+  level = startLevel;
   paused = false;
   gameOver = false;
-  dropInterval = 1000;
+  dropInterval = Math.max(100, 1000 - (level - 1) * 90);
+  blockHeldKeys();
   dropAccum = 0;
   lastTime = performance.now();
   next = randomPiece();
@@ -274,9 +279,63 @@ function init() {
   animId = requestAnimationFrame(loop);
 }
 
+// ---- Menú de pausa ----
+const pauseMenu = document.getElementById('pause-menu');
+const controlsView = document.getElementById('controls-view');
+const resumeBtn = document.getElementById('resume-btn');
+const pauseRestartBtn = document.getElementById('pause-restart-btn');
+const showControlsBtn = document.getElementById('show-controls-btn');
+const backBtn = document.getElementById('back-btn');
+const startLevelSelect = document.getElementById('start-level-select');
+
+// Ajuste persistente (no se reinicia en init())
+let startLevel = 1;
+// Teclas pulsadas ahora mismo y teclas que se ignoran hasta soltarlas
+const heldKeys = new Set();
+let blockedKeys = new Set();
+
+function blockHeldKeys() {
+  blockedKeys = new Set(heldKeys);
+}
+
+function setOverlayMode(mode) {
+  const isPause = mode === 'pause';
+  pauseMenu.classList.toggle('hidden', !isPause);
+  controlsView.classList.add('hidden');
+  restartBtn.classList.toggle('hidden', isPause);
+  if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+}
+
+resumeBtn.addEventListener('click', () => { if (paused) togglePause(); });
+pauseRestartBtn.addEventListener('click', init);
+showControlsBtn.addEventListener('click', () => {
+  pauseMenu.classList.add('hidden');
+  controlsView.classList.remove('hidden');
+});
+backBtn.addEventListener('click', () => {
+  controlsView.classList.add('hidden');
+  pauseMenu.classList.remove('hidden');
+});
+startLevelSelect.addEventListener('change', () => {
+  startLevel = parseInt(startLevelSelect.value, 10) || 1;
+  startLevelSelect.blur();
+});
+
+window.addEventListener('blur', () => { heldKeys.clear(); blockedKeys.clear(); });
+
+document.addEventListener('keyup', e => {
+  heldKeys.delete(e.code);
+  blockedKeys.delete(e.code);
+});
+
 document.addEventListener('keydown', e => {
-  if (e.code === 'KeyP') { togglePause(); return; }
-  if (paused || gameOver) return;
+  heldKeys.add(e.code);
+  if (e.code === 'KeyP' || e.code === 'Escape') {
+    if (e.target === startLevelSelect && e.code === 'Escape') return;
+    if (!e.repeat) togglePause();
+    return;
+  }
+  if (paused || gameOver || blockedKeys.has(e.code)) return;
   switch (e.code) {
     case 'ArrowLeft':
       if (!collide(current.shape, current.x - 1, current.y)) current.x--;
